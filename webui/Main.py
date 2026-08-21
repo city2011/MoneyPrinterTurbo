@@ -3242,6 +3242,7 @@ def _render_video_settings(panel, params):
                 (tr("Pixabay"), "pixabay"),
                 (tr("Coverr"), "coverr"),
                 (tr("Shengsuan Cloud AI Video"), "loomloom"),
+                (tr("Kling AI Video"), "kling"),
                 (tr("Local file"), "local"),
             ]
 
@@ -5075,6 +5076,7 @@ def _render_generation_controls(
             "pixabay",
             "coverr",
             "loomloom",
+            "kling",
             "local",
         ]:
             _remove_active_generation_task(task_id)
@@ -5100,6 +5102,13 @@ def _render_generation_controls(
         ):
             _remove_active_generation_task(task_id)
             st.error(tr("Please Enter the Coverr API Key"))
+            st.stop()
+
+        if params.video_source == "kling" and not config.app.get(
+            "kling_api_key", ""
+        ) and not os.environ.get("KLING_API_KEY", ""):
+            _remove_active_generation_task(task_id)
+            st.error(tr("Please Enter the Kling API Key"))
             st.stop()
 
         loomloom_video_request = None

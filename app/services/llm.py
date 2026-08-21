@@ -702,8 +702,101 @@ Please note that you must use English for generating video search terms; Chinese
     return search_terms
 
 
-# =============================================================================
-# Social publishing metadata
+def generate_kling_scene_prompts(
+    video_subject: str,
+    video_script: str,
+    amount: int = 5,
+    app_config=None,
+) -> List[str]:
+    """
+    为可灵 AI 视频生成每段场景的英文描述 prompt。
+
+    与 generate_terms 不同，这里生成的不是搜索关键词，而是每段视频的
+    详细场景描述，要求视觉细节丰富，并与文案叙事顺序严格对应。
+
+    :param video_subject: 视频主题。
+    :param video_script: 已生成的视频文案。
+    :param amount: 场景数量，与文案段落数对应。
+    :param app_config: 可选的配置覆盖。
+    :return: 场景描述列表，每项对应一段视频。
+    """
+    example_prompts = [
+        f"cinematic shot of scene {i + 1} closely related to {video_subject}, "
+        "natural lighting, high detail, no text"
+        for i in range(min(amount, 3))
+    ]
+    output_example = json.dumps(example_prompts, ensure_ascii=False)
+
+    prompt = f"""
+# Role: AI Video Scene Prompt Generator
+
+## Goals:
+Generate {amount} detailed English scene descriptions for an AI text-to-video model (Kling).
+Each description will be used to generate one video clip that visually matches
+the corresponding part of the script narration.
+
+## Constraints:
+1. Return a JSON array of exactly {amount} strings.
+2. Each string must be a vivid, cinematic description (20-60 words) in English.
+3. Descriptions must follow the chronological order of the script narration.
+4. Focus on visual elements: subjects, actions, lighting, camera angle, mood.
+5. Do NOT include text overlays, subtitles, watermarks, or UI elements.
+6. Do NOT return anything other than the JSON array.
+
+## Output Example:
+{output_example}
+
+## Context:
+### Video Subject
+{video_subject}
+
+### Video Script
+{video_script}
+""".strip()
+
+    logger.info(
+        f"generating kling scene prompts: subject={video_subject}, amount={amount}"
+    )
+
+    scene_prompts: List[str] = []
+    response = ""
+    for i in range(_max_retries):
+        try:
+            if app_config is None:
+                response = _generate_response(prompt)
+            else:
+                response = _generate_response(prompt, app_config=app_config)
+
+            if response.startswith("Error: "):
+                logger.error(f"failed to generate kling scene prompts: {response}")
+                return []
+
+            scene_prompts = json.loads(_strip_code_fence(response))
+            if not isinstance(scene_prompts, list) or not all(
+                isinstance(p, str) for p in scene_prompts
+            ):
+                logger.error("kling scene prompts response is not a list of strings.")
+                continue
+
+        except Exception as e:
+            logger.warning(f"failed to generate kling scene prompts: {e}")
+            if response:
+                match = re.search(r"\[.*]", response, re.DOTALL)
+                if match:
+                    try:
+                        scene_prompts = json.loads(match.group())
+                    except Exception:
+                        logger.warning("failed to parse kling scene prompts from response")
+
+        if scene_prompts:
+            break
+        if i < _max_retries:
+            logger.warning(f"kling scene prompts retry {i + 1}/{_max_retries}")
+
+    logger.success(f"kling scene prompts: \n{scene_prompts}")
+    return scene_prompts
+
+
 #
 # 根据视频主题和脚本生成发布到短视频平台时常用的 title、caption 和 hashtags。
 # 这块能力只复用现有 LLM provider，不接入任何外部发布服务，也不影响视频生成主链路。
