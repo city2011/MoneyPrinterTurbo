@@ -374,6 +374,8 @@
     "LoomLoom Video Terms Reuse Help": "LoomLoom script candidates already include video terms. Select a candidate or edit the terms below; no separate local LLM call is needed.",
     "Shengsuan Cloud AI Video": "Shengsuan Cloud AI Video",
     "Shengsuan Cloud AI Video Help": "Generate 1–5 paid AI video clips through the default LoomLoom SkillBot. Review and confirm the quote before using the existing narration, subtitle, and editing pipeline.",
+    "Kling AI Video": "Kling AI Video",
+    "Please Enter the Kling API Key": "Please Enter the **Kling API Key** (get one at https://klingai.com/)",
     "AI Video Scene Count": "AI Video Scene Count",
     "AI Video Quote Summary": "{tasks} AI video clips; estimated charge: {amount} {currency}",
     "AI Video Quote Summary Singular": "1 AI video clip; estimated charge: {amount} {currency}",

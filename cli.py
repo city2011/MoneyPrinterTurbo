@@ -253,8 +253,8 @@ Batch manifests:
     material_group.add_argument(
         "--video-source",
         default="pexels",
-        choices=["pexels", "pixabay", "coverr", "local"],
-        help="video material provider; online providers require matching API keys in config.toml",
+        choices=["pexels", "pixabay", "coverr", "local", "kling"],
+        help="video material provider; online providers require matching API keys in config.toml; 'kling' uses Kling AI text-to-video",
     )
     material_group.add_argument(
         "--video-materials",

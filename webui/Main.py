@@ -3775,6 +3775,7 @@ def _render_video_settings(panel, params):
                 (tr("Coverr"), "coverr"),
                 (tr("WaveSpeed AI Video"), "wavespeed"),
                 (tr("Shengsuan Cloud AI Video"), "loomloom"),
+                (tr("Kling AI Video"), "kling"),
                 (tr("Local file"), "local"),
             ]
 
@@ -5697,6 +5698,7 @@ def _render_generation_controls(
             "coverr",
             "wavespeed",
             "loomloom",
+            "kling",
             "local",
         ]:
             _remove_active_generation_task(task_id)
@@ -5736,6 +5738,11 @@ def _render_generation_controls(
         ):
             _remove_active_generation_task(task_id)
             st.error(tr("Confirm WaveSpeed Charge Required"))
+            st.stop()
+
+        if params.video_source == "kling" and not _effective_kling_api_key():
+            _remove_active_generation_task(task_id)
+            st.error(tr("Please Enter the Kling API Key"))
             st.stop()
 
         loomloom_video_request = None
