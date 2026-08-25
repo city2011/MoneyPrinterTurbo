@@ -140,7 +140,7 @@
 - [x] 支持 **Edge TTS**、**Azure Speech**、**SiliconFlow**、**Google Gemini**、**小米 MiMo**、**ElevenLabs** 和 **Chatterbox** 语音合成，可实时试听
 - [x] 支持 **字幕生成**，可调整字体、位置、颜色、大小、描边和背景样式
 - [x] 支持 **背景音乐**，可随机选择或使用指定音乐，并调整音量
-- [x] 支持使用自己的 **本地素材**，也可从 **Pexels**、**Pixabay** 和 **Coverr** 获取可免费使用的高清素材
+- [x] 支持使用自己的 **本地素材**，也可从 **Pexels**、**Pixabay** 和 **Coverr** 获取可免费使用的高清素材，或使用 **可灵 AI** 按场景描述直接生成专属视频素材
 - [x] 支持 **Kimi / Moonshot AI**、**OpenAI**、**Google Gemini**、**DeepSeek**、**阿里云通义千问**、**Microsoft Azure OpenAI**、**火山引擎方舟**、**xAI Grok**、**MiniMax**、**小米 MiMo** 等主流模型服务，并兼容 **Cloudflare AI Gateway**、**魔搭 ModelScope**、**AIHubMix**、**AIML API**、**EvoLink**、**Ollama**、**OneAPI**、**LiteLLM**、**Groq**、**Pollinations AI** 等统一网关、聚合平台和本地运行环境
 - [x] 支持一键 **跨平台发布**，生成完成后可自动上传至 **TikTok**、**Instagram** 和 **YouTube Shorts**
 
@@ -405,6 +405,38 @@ MoneyPrinterTurbo
 用于视频的背景音乐，位于项目的 `resource/songs` 目录下。
 
 > 当前项目里面放了一些默认的音乐，来自于 YouTube 视频，如有侵权，请删除。
+
+## 可灵 AI 视频生成 🎬
+
+[可灵 (Kling)](https://klingai.com/) 是快手推出的 AI 文生视频大模型。将视频素材来源设置为 `kling` 后，MoneyPrinterTurbo 会自动为每段脚本生成专属视频描述，通过可灵 API 生成视频素材，再与配音、字幕和背景音乐合成为完整短视频，无需依赖素材库。
+
+**使用步骤：**
+
+1. 前往 [klingai.com](https://klingai.com/) → 开发者 → API Keys，申请 API Key
+2. 在 WebUI **视频设置** 面板中选择 **可灵 AI 视频**，在输入框中填写 API Key（会自动保存到 `config.toml`）
+3. 设置场景段数（即生成几段视频素材），然后正常生成视频即可
+
+也可以在 `config.toml` 中手动配置：
+
+```toml
+[app]
+kling_api_key = "your_api_key_here"
+# 可选配置（括号内为默认值）
+# 常用模型：
+#   kling-2.5-turbo  – 快速省钱（时长 5/10s，分辨率 720p/1080p）
+#   kling-2.6        – 均衡质量（时长 5/10s，分辨率 720p/1080p）
+#   kling-3.0-turbo  – 高质量快速（时长 3~15s，分辨率 720p/1080p）
+#   kling-3.0        – 旗舰模型（时长 3~15s，分辨率 720p/1080p/4k）
+kling_model = "kling-2.6"       # 模型名称
+kling_resolution = "720p"       # 清晰度："720p" 或 "1080p"（kling-3.0 额外支持 "4k"）
+kling_clip_duration = 5         # 每段时长（秒）：2.x 系列支持 5/10；3.x 系列支持 3~15
+# kling_aspect_ratio = "9:16"   # 宽高比：与视频方向设置保持一致；可手动覆盖
+kling_submit_interval = 0.5     # 提交间隔（秒），避免触发 API 限频
+kling_poll_interval = 5         # 轮询间隔（秒）
+kling_task_timeout = 300        # 单段最长等待时间（秒）
+```
+
+> **注意**：可灵按生成段数计费，每段场景对应一次 API 调用。生产使用前请在[可灵官网](https://klingai.com/document-api/billing)确认当前定价。
 
 ## 字幕字体 🅰
 

@@ -70,17 +70,27 @@ coverr_api_keys = []
 
 # Kling (可灵) AI text-to-video. Set video_source = "kling" to use.
 # API key: https://klingai.com/ → Developer → API Keys
-# Each search term generates one video clip via the Kling text-to-video API.
+# Each scene description generates one video clip via the Kling text-to-video API.
 kling_api_key = ""
 kling_base_url = "https://api-beijing.klingai.com"
-# Model name, e.g. "kling-2.6". See https://klingai.com/document-api/
+# Model name. Common options:
+#   kling-2.5-turbo  – fast, cost-effective (duration: 5/10 s, resolution: 720p/1080p)
+#   kling-2.6        – balanced quality     (duration: 5/10 s, resolution: 720p/1080p)
+#   kling-3.0-turbo  – high quality, fast   (duration: 3-15 s, resolution: 720p/1080p)
+#   kling-3.0        – flagship model       (duration: 3-15 s, resolution: 720p/1080p/4k)
 kling_model = "kling-2.6"
-# Resolution: "720p" or "1080p"
+# Resolution: "720p" or "1080p" (kling-3.0 also supports "4k")
 kling_resolution = "720p"
-# Clip duration in seconds: 5 or 10
+# Clip duration in seconds.
+#   kling-2.x: 5 or 10
+#   kling-3.x: any integer from 3 to 15
 kling_clip_duration = 5
+# Aspect ratio: "16:9", "9:16", or "1:1" (default follows the VideoAspect setting)
+# Uncomment to override manually: kling_aspect_ratio = "9:16"
 # Poll interval (seconds) while waiting for generation
 kling_poll_interval = 5
+# Interval (seconds) between consecutive task submissions to avoid rate limiting
+kling_submit_interval = 0.5
 # Maximum wait time per clip (seconds)
 kling_task_timeout = 300
 

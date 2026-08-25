@@ -300,26 +300,19 @@ def generate_script(task_id, params):
 
 
 def generate_terms(task_id, params, video_script):
+    """为 Pexels/Pixabay/Coverr 等素材源生成视频搜索关键词（与可灵无关）。"""
     logger.info("\n\n## generating video terms")
     video_terms = params.video_terms
     if not video_terms:
-        # 可灵 AI 生成视频：生成详细场景描述而非搜索关键词
-        if params.video_source == "kling":
-            video_terms = llm.generate_kling_scene_prompts(
-                video_subject=params.video_subject,
-                video_script=video_script,
-                amount=params.paragraph_number or 5,
-            )
-        else:
-            # 开启素材按文案顺序匹配后，关键词本身也必须按脚本叙事顺序生成；
-            # 否则后续即使顺序下载和顺序拼接，也只能复用一组全局主题词，
-            # 无法改善"后面内容的画面提前出现"的问题。
-            video_terms = llm.generate_terms(
-                video_subject=params.video_subject,
-                video_script=video_script,
-                amount=8 if params.match_materials_to_script else 5,
-                match_script_order=params.match_materials_to_script,
-            )
+        # 开启素材按文案顺序匹配后，关键词本身也必须按脚本叙事顺序生成；
+        # 否则后续即使顺序下载和顺序拼接，也只能复用一组全局主题词，
+        # 无法改善"后面内容的画面提前出现"的问题。
+        video_terms = llm.generate_terms(
+            video_subject=params.video_subject,
+            video_script=video_script,
+            amount=8 if params.match_materials_to_script else 5,
+            match_script_order=params.match_materials_to_script,
+        )
     else:
         if isinstance(video_terms, str):
             video_terms = [term.strip() for term in re.split(r"[,，]", video_terms)]
@@ -339,8 +332,8 @@ def generate_terms(task_id, params, video_script):
         return None
 
     # 可选的 TwelveLabs Marengo 语义重排：未启用时返回原顺序，无任何副作用。
-    # 顺序匹配模式或可灵 AI 生成场景描述时，顺序本身就是叙事顺序，必须保持原样，故跳过。
-    if not params.match_materials_to_script and params.video_source != "kling":
+    # 顺序匹配模式时顺序本身就是叙事顺序，必须保持原样，故跳过。
+    if not params.match_materials_to_script:
         video_terms = twelvelabs.rerank_terms_by_subject(
             video_subject=params.video_subject,
             search_terms=video_terms,
@@ -349,12 +342,67 @@ def generate_terms(task_id, params, video_script):
     return video_terms
 
 
-def save_script_data(task_id, video_script, video_terms, params):
+def generate_kling_scene_prompts_step(task_id, params, video_script):
+    """
+    可灵专属 pipeline 步骤：根据视频文案生成分镜场景描述列表。
+
+    与 generate_terms 完全独立，生成的不是搜索关键词，而是
+    供可灵文生视频 API 使用的英文场景描述（20-60 词/条）。
+
+    :return: 场景描述列表（List[str]），失败时返回 None 并标记任务失败。
+    """
+    logger.info("\n\n## generating Kling scene prompts")
+    from app.services import kling as kling_service
+
+    # 优先使用用户在 WebUI 手动填写/确认的场景词
+    existing = params.kling_scene_prompts
+    if existing:
+        if isinstance(existing, str):
+            # 每行一条，兼容逗号分隔的旧格式
+            prompts = [p.strip() for p in re.split(r"[\n]", existing) if p.strip()]
+            if not prompts:
+                prompts = [p.strip() for p in re.split(r"[,，]", existing) if p.strip()]
+        elif isinstance(existing, list):
+            prompts = [str(p).strip() for p in existing if str(p).strip()]
+        else:
+            prompts = []
+        if prompts:
+            logger.info(f"kling: using {len(prompts)} user-provided scene prompts")
+            return prompts
+
+    # 用户未预填时，由 LLM 根据视频文案自动生成
+    clip_duration = params.video_clip_duration or kling_service.DEFAULT_DURATION
+    kling_total = int(params.kling_video_duration or 0)
+    if kling_total > 0:
+        scene_count = kling_service.calc_scene_count(kling_total, clip_duration)
+    else:
+        scene_count = params.paragraph_number or 5
+
+    prompts = llm.generate_kling_scene_prompts(
+        video_subject=params.video_subject,
+        video_script=video_script,
+        amount=scene_count,
+    )
+
+    if not prompts:
+        _mark_task_failed(
+            task_id,
+            "terms",
+            "failed to generate Kling scene prompts",
+        )
+        return None
+
+    return prompts
+
+
+def save_script_data(task_id, video_script, video_terms, params, kling_scene_prompts=None):
     script_data = {
         "script": video_script,
         "search_terms": video_terms,
         "params": params,
     }
+    if kling_scene_prompts:
+        script_data["kling_scene_prompts"] = kling_scene_prompts
     task_artifacts.write_script_data(task_id, script_data)
 
 
@@ -591,6 +639,7 @@ def get_video_materials(
     video_terms,
     audio_duration,
     loomloom_video_request: loomloom.LoomLoomConfirmedVideoRequest | None = None,
+    kling_scene_prompts: list | None = None,
 ):
     if params.video_source == "local":
         logger.info("\n\n## preprocess local materials")
@@ -605,6 +654,35 @@ def get_video_materials(
             )
             return None
         return [material_info.url for material_info in materials]
+    elif params.video_source == "kling":
+        # 可灵 AI 文生视频：按分镜场景描述逐段生成视频，直接返回本地路径。
+        # kling_scene_prompts 是 generate_kling_scene_prompts_step() 生成的英文
+        # 场景描述列表，与 video_terms（搜索关键词）完全独立。
+        from app.services import kling as kling_service
+
+        scene_prompts = kling_scene_prompts or []
+        logger.info(
+            f"\n\n## generating {len(scene_prompts)} video clips with Kling AI"
+        )
+        save_dir = utils.task_dir(task_id)
+        try:
+            video_paths = kling_service.generate_videos(
+                terms=scene_prompts,
+                save_dir=save_dir,
+                video_aspect=params.video_aspect,
+                clip_duration=params.video_clip_duration,
+            )
+        except kling_service.KlingError as exc:
+            _mark_task_failed(task_id, "materials", str(exc))
+            return None
+        if not video_paths:
+            _mark_task_failed(
+                task_id,
+                "materials",
+                "Kling AI returned no video results",
+            )
+            return None
+        return video_paths
     elif params.video_source == "loomloom":
         if not isinstance(
             loomloom_video_request, loomloom.LoomLoomConfirmedVideoRequest
@@ -1237,9 +1315,19 @@ def _run_pipeline(
         )
         return {"script": video_script}
 
-    # 2. Generate terms
+    # 2. Generate terms / Kling scene prompts
     video_terms = ""
-    if params.video_source != "local":
+    kling_scene_prompts = None
+    if params.video_source == "kling":
+        # 可灵模式：生成分镜场景描述，与搜索关键词完全独立
+        kling_scene_prompts = generate_kling_scene_prompts_step(task_id, params, video_script)
+        if not kling_scene_prompts:
+            return _mark_task_failed(
+                task_id,
+                "terms",
+                "failed to generate Kling scene prompts",
+            )
+    elif params.video_source != "local":
         video_terms = generate_terms(task_id, params, video_script)
         if not video_terms:
             return _mark_task_failed(
@@ -1248,7 +1336,7 @@ def _run_pipeline(
                 "failed to generate video search terms",
             )
 
-    save_script_data(task_id, video_script, video_terms, params)
+    save_script_data(task_id, video_script, video_terms, params, kling_scene_prompts)
 
     if stop_at == "terms":
         sm.state.update_task(
@@ -1306,6 +1394,7 @@ def _run_pipeline(
         video_terms,
         audio_duration,
         loomloom_video_request=loomloom_video_request,
+        kling_scene_prompts=kling_scene_prompts,
     )
     if not downloaded_videos:
         return _mark_task_failed(

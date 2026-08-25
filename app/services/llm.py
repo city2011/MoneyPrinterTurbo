@@ -790,7 +790,8 @@ the corresponding part of the script narration.
 
         if scene_prompts:
             break
-        if i < _max_retries:
+        # codeflicker-fix: LOGIC-Issue-003/6ynge3o2qt1tbrshncx8
+        if i < _max_retries - 1:
             logger.warning(f"kling scene prompts retry {i + 1}/{_max_retries}")
 
     logger.success(f"kling scene prompts: \n{scene_prompts}")

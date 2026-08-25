@@ -121,6 +121,13 @@ class VideoParams(BaseModel):
     paragraph_number: int = Field(default=1, ge=1, le=10)
     video_script_prompt: str = Field(default="", max_length=2000)
     custom_system_prompt: str = Field(default="", max_length=8000)
+    # 可灵专用：用户期望的视频总时长（秒），必须是 video_clip_duration 的整数倍。
+    # 由此算出分镜场景数量 = kling_video_duration / video_clip_duration。
+    # 0 或 None 表示使用 paragraph_number 作为兜底（向后兼容旧任务）。
+    kling_video_duration: int = Field(default=0, ge=0)
+    # 可灵专用：分镜场景描述列表，由 LLM 基于视频文案生成，专用于可灵文生视频。
+    # 与 video_terms（搜索关键词）完全独立，互不干扰。
+    kling_scene_prompts: Optional[str | list] = None
 
 
 class SubtitleRequest(BaseModel):

@@ -129,7 +129,7 @@
 - [x] **Edge TTS**、**Azure Speech**、**SiliconFlow**、**Google Gemini**、**Xiaomi MiMo**、**ElevenLabs**、**Chatterbox** による音声合成とリアルタイムプレビューに対応
 - [x] **字幕生成**に対応。フォント、位置、色、サイズ、縁取り、背景スタイルを設定できます
 - [x] ランダムまたはカスタムの **BGM** に対応し、音量も調整できます
-- [x] 手持ちの**ローカル素材**に加え、**Pexels**、**Pixabay**、**Coverr** の無料で使える高画質素材に対応
+- [x] 手持ちの**ローカル素材**に加え、**Pexels**、**Pixabay**、**Coverr** の無料で使える高画質素材に対応。また **Kling AI** を使って台本に合わせたシーンごとの動画素材を直接生成することも可能
 - [x] **Kimi / Moonshot AI**、**OpenAI**、**Google Gemini**、**DeepSeek**、**Alibaba Cloud Qwen**、**Microsoft Azure OpenAI**、**ByteDance VolcEngine Ark**、**xAI Grok**、**MiniMax**、**Xiaomi MiMo** といった主要なモデルプロバイダーに加え、**Cloudflare AI Gateway**、**Alibaba ModelScope**、**AIHubMix**、**AIML API**、**EvoLink**、**Ollama**、**OneAPI**、**LiteLLM**、**Groq**、**Pollinations AI** などの統合ゲートウェイ、アグリゲーター、ローカルランタイムに対応
 - [x] 動画生成後、**TikTok**、**Instagram**、**YouTube Shorts** へワンクリックで**クロスプラットフォーム投稿**が可能
 
@@ -392,6 +392,38 @@ MoneyPrinterTurbo
 動画の BGM は、プロジェクトの `resource/songs` ディレクトリにあります。
 
 > 現在のプロジェクトには YouTube 動画由来の既定の音楽がいくつか含まれています。著作権上の問題がある場合は削除してください。
+
+## Kling AI 動画生成 🎬
+
+[Kling（可灵）](https://klingai.com/) は Kuaishou が開発した AI テキスト→動画モデルです。動画素材ソースを `kling` に設定すると、MoneyPrinterTurbo が台本の各段落ごとに映像的なシーン説明文を生成し、Kling API で動画クリップを作成。その後ナレーション・字幕・BGM と合成して完成動画を出力します。素材ライブラリは不要です。
+
+**利用手順：**
+
+1. [klingai.com](https://klingai.com/) → 開発者 → API Keys にアクセスして API キーを取得
+2. WebUI の **動画設定** パネルで **Kling AI 動画** を選択し、入力欄に API キーを入力（`config.toml` に自動保存されます）
+3. シーン数を設定して、通常どおり動画を生成
+
+`config.toml` に直接記述することもできます：
+
+```toml
+[app]
+kling_api_key = "your_api_key_here"
+# オプション設定（デフォルト値を示す）
+# 主なモデル:
+#   kling-2.5-turbo  – 高速・低コスト (時間: 5/10 秒, 解像度: 720p/1080p)
+#   kling-2.6        – バランス型     (時間: 5/10 秒, 解像度: 720p/1080p)
+#   kling-3.0-turbo  – 高品質・高速   (時間: 3〜15 秒, 解像度: 720p/1080p)
+#   kling-3.0        – フラッグシップ (時間: 3〜15 秒, 解像度: 720p/1080p/4k)
+kling_model = "kling-2.6"       # モデル名
+kling_resolution = "720p"       # 解像度: "720p" / "1080p"（kling-3.0 は "4k" も対応）
+kling_clip_duration = 5         # クリップ時間: 2.x 系は 5/10、3.x 系は 3〜15
+# kling_aspect_ratio = "9:16"   # アスペクト比（デフォルトは動画の向き設定に準ずる）
+kling_submit_interval = 0.5     # タスク送信間隔（秒）：レート制限を避けるため
+kling_poll_interval = 5         # 完了確認ポーリング間隔（秒）
+kling_task_timeout = 300        # 1 クリップあたりの最大待機時間（秒）
+```
+
+> **注意：** Kling はクリップ生成ごとに課金されます。各シーンが 1 回の API 呼び出しに対応します。本番利用前に [klingai.com](https://klingai.com/document-api/billing) で最新の料金をご確認ください。
 
 ## 字幕フォント 🅰
 

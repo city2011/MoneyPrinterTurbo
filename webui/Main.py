@@ -1083,6 +1083,8 @@ def _load_task_restore_payload(task_id):
         params_input["video_script"] = script_data["script"]
     if script_data.get("search_terms"):
         params_input["video_terms"] = script_data["search_terms"]
+    if script_data.get("kling_scene_prompts"):
+        params_input["kling_scene_prompts"] = script_data["kling_scene_prompts"]
 
     try:
         params = VideoParams.model_validate(params_input).model_dump(mode="json")
@@ -1130,7 +1132,11 @@ def _apply_pending_task_restore():
     params = payload["params"]
     video_terms = params.get("video_terms") or ""
     if isinstance(video_terms, list):
-        video_terms = ", ".join(str(term) for term in video_terms)
+        # 可灵模式：分镜描述每行一条；其他模式：逗号分隔
+        if params.get("video_source") == "kling":
+            video_terms = "\n".join(str(term) for term in video_terms)
+        else:
+            video_terms = ", ".join(str(term) for term in video_terms)
 
     # 文案与高级脚本设置。
     st.session_state["video_subject"] = params.get("video_subject") or ""
@@ -1173,6 +1179,16 @@ def _apply_pending_task_restore():
     st.session_state["match_materials_to_script"] = bool(
         params.get("match_materials_to_script", False)
     )
+    # 可灵专用总时长（number_input 用 session_state key 回填）
+    if params.get("kling_video_duration"):
+        st.session_state["kling_video_duration_input"] = int(params["kling_video_duration"])
+    # 可灵分镜提示词（独立字段，不写入 video_terms）
+    if params.get("kling_scene_prompts"):
+        raw = params["kling_scene_prompts"]
+        if isinstance(raw, list):
+            st.session_state["kling_scene_prompts_input"] = "\n".join(str(p) for p in raw)
+        else:
+            st.session_state["kling_scene_prompts_input"] = str(raw)
 
     # 音频设置。TTS server 未写入旧任务，根据历史 voice_name 推断。
     voice_name = params.get("voice_name") or voice.NO_VOICE_NAME
@@ -2517,6 +2533,93 @@ def _effective_script_generation_backend():
     return backend if backend in {"local", "loomloom"} else "local"
 
 
+def _effective_kling_api_key():
+    """读取 WebUI 尚未落盘或 config.toml 中的可灵 API Key。"""
+    app_config_snapshot = config.snapshot_config_with_pending(config.app)
+    return str(app_config_snapshot.get("kling_api_key", "") or "").strip() or os.environ.get("KLING_API_KEY", "").strip()
+
+
+def _render_kling_api_key_input():
+    """在 WebUI 中渲染可灵 API Key 输入框，保存到 config.toml（与胜算云用法一致）。"""
+    configured_key = _effective_kling_api_key()
+    st.session_state.setdefault("kling_user_api_key", configured_key)
+    api_key = st.text_input(
+        tr("Kling API Key"),
+        type="password",
+        key="kling_user_api_key",
+        help=tr("Kling API Key Help"),
+        placeholder=tr("Kling API Key Placeholder"),
+    ).strip()
+    _set_runtime_config("app", "kling_api_key", api_key)
+    return _effective_kling_api_key()
+
+
+def _render_kling_video_settings(params):
+    """渲染可灵 AI 专属的视频参数设置（模型、分辨率、时长）。"""
+    from app.services import kling as kling_service
+
+    st.caption(tr("Kling AI Video Help"))
+    _render_kling_api_key_input()
+
+    # ---- 模型选择 ----
+    kling_model_options = list(kling_service.SUPPORTED_MODELS)
+    saved_kling_model = str(
+        config.app.get("kling_model", kling_service.DEFAULT_MODEL)
+        or kling_service.DEFAULT_MODEL
+    )
+    if saved_kling_model not in kling_model_options:
+        saved_kling_model = kling_service.DEFAULT_MODEL
+
+    selected_kling_model = stable_selectbox(
+        tr("Kling Model"),
+        options=kling_model_options,
+        default_value=saved_kling_model,
+        key="kling_model_select",
+        help=tr("Kling Model Help"),
+    )
+    _set_runtime_config("app", "kling_model", selected_kling_model)
+
+    # ---- 分辨率（按模型动态更新可选项）----
+    kling_res_options = list(kling_service.allowed_resolutions_for_model(selected_kling_model))
+    saved_kling_res = str(
+        config.app.get("kling_resolution", kling_service.DEFAULT_RESOLUTION)
+        or kling_service.DEFAULT_RESOLUTION
+    )
+    if saved_kling_res not in kling_res_options:
+        saved_kling_res = kling_res_options[0]
+
+    selected_kling_res = stable_selectbox(
+        tr("Kling Resolution"),
+        options=kling_res_options,
+        default_value=saved_kling_res,
+        key=f"kling_resolution_select_{selected_kling_model}",
+        help=tr("Kling Resolution Help"),
+    )
+    _set_runtime_config("app", "kling_resolution", selected_kling_res)
+
+    # ---- 时长（按模型动态更新可选项）----
+    kling_dur_options = list(kling_service.allowed_durations_for_model(selected_kling_model))
+    saved_kling_dur = config.app.get("kling_clip_duration", kling_service.DEFAULT_DURATION)
+    try:
+        saved_kling_dur = int(saved_kling_dur)
+    except (TypeError, ValueError):
+        saved_kling_dur = kling_service.DEFAULT_DURATION
+    if saved_kling_dur not in kling_dur_options:
+        # 换了模型后旧值可能不合法，fallback 到最近的合法值
+        saved_kling_dur = min(kling_dur_options, key=lambda d: abs(d - saved_kling_dur))
+
+    selected_kling_dur = stable_selectbox(
+        tr("Kling Clip Duration"),
+        options=kling_dur_options,
+        default_value=saved_kling_dur,
+        key=f"kling_clip_duration_select_{selected_kling_model}",
+        help=tr("Kling Clip Duration Help"),
+    )
+    _set_runtime_config("app", "kling_clip_duration", selected_kling_dur)
+    # 同步到 params.video_clip_duration，使后续合成流程知道每段时长
+    params.video_clip_duration = selected_kling_dur
+
+
 def _render_loomloom_api_token_input():
     """仅在未选择胜算云 Provider 时显示独立 LoomLoom 密钥输入。"""
     app_config_snapshot = config.snapshot_config_with_pending(config.app)
@@ -3190,41 +3293,133 @@ def _render_script_settings(panel, params):
             using_loomloom_scripts = (
                 _effective_script_generation_backend() == "loomloom"
             )
-            if using_loomloom_scripts:
-                st.caption(tr("LoomLoom Video Terms Reuse Help"))
-            elif st.button(
-                tr("Generate Video Keywords"),
-                key="auto_generate_terms",
-                use_container_width=True,
-                type="secondary",
-                icon=":material/auto_awesome:",
-            ):
-                if not params.video_script:
-                    # 视频关键词需要基于文案提取，文案为空时提前提示并跳过模型调用。
-                    st.toast(tr("Please Enter the Video Subject"))
-                    st.warning(tr("Please Enter the Video Subject"))
-                else:
-                    with st.spinner(tr("Generating Video Keywords")):
-                        terms = _run_llm_read_operation(
-                            "generate_terms",
-                            lambda app_config_snapshot: llm.generate_terms(
-                                params.video_subject,
-                                params.video_script,
-                                amount=8 if params.match_materials_to_script else 5,
-                                match_script_order=params.match_materials_to_script,
-                                app_config=app_config_snapshot,
-                            ),
-                        )
-                        if "Error: " in terms:
-                            st.error(tr(terms))
-                        else:
-                            st.session_state["video_terms"] = ", ".join(terms)
-
-            params.video_terms = st.text_area(
-                tr("Video Keywords"),
-                help=tr("Video Keywords Help"),
-                key="video_terms",
+            # 优先从 session_state 读实时选择的视频源（用户刚切换时立即生效），
+            # 脚本面板先于视频面板渲染，params.video_source 此时还是默认值 pexels，
+            # 因此不能用 params.video_source 判断。
+            _vs_key = localized_widget_key("video_source_select")
+            current_video_source = str(
+                st.session_state.get(_vs_key)
+                or config.app.get("video_source", "pexels")
+                or "pexels"
             )
+            if current_video_source == "kling":
+                from app.services import kling as kling_service
+
+                # 每段时长从 config 读取（视频面板将在之后写入 params）
+                saved_kling_dur = config.app.get("kling_clip_duration", kling_service.DEFAULT_DURATION)
+                try:
+                    kling_clip_dur = int(saved_kling_dur) or kling_service.DEFAULT_DURATION
+                except (TypeError, ValueError):
+                    kling_clip_dur = kling_service.DEFAULT_DURATION
+
+                # 视频总时长：步进 = 每段时长，默认 = 每段时长 * 5
+                saved_kling_total_dur = _saved_ui_number(
+                    "kling_video_duration",
+                    kling_clip_dur * 5,
+                    minimum=kling_clip_dur,
+                    maximum=kling_clip_dur * 60,
+                    number_type=int,
+                )
+                kling_total_dur = st.number_input(
+                    tr("Kling Video Duration"),
+                    min_value=kling_clip_dur,
+                    max_value=kling_clip_dur * 60,
+                    value=max(kling_clip_dur, int(saved_kling_total_dur)),
+                    step=kling_clip_dur,
+                    help=tr("Kling Video Duration Help"),
+                    key="kling_video_duration_input",
+                )
+                _set_runtime_config("ui", "kling_video_duration", int(kling_total_dur))
+                params.kling_video_duration = int(kling_total_dur)
+
+                scene_count = kling_service.calc_scene_count(int(kling_total_dur), kling_clip_dur)
+                st.caption(
+                    tr("Kling Scene Prompts Preview").format(
+                        count=scene_count,
+                        duration=int(kling_total_dur),
+                        clip=kling_clip_dur,
+                    )
+                )
+
+                if st.button(
+                    tr("Generate Kling Scene Prompts"),
+                    key="auto_generate_kling_scene_prompts",
+                    use_container_width=True,
+                    type="secondary",
+                    icon=":material/auto_awesome:",
+                ):
+                    if not params.video_script:
+                        st.toast(tr("Please Enter the Video Subject"))
+                        st.warning(tr("Please Enter the Video Subject"))
+                    else:
+                        with st.spinner(tr("Generating Video Keywords")):
+                            scene_prompts = _run_llm_read_operation(
+                                "generate_kling_scene_prompts",
+                                lambda app_config_snapshot: llm.generate_kling_scene_prompts(
+                                    params.video_subject,
+                                    params.video_script,
+                                    amount=scene_count,
+                                    app_config=app_config_snapshot,
+                                ),
+                            )
+                        if isinstance(scene_prompts, list) and scene_prompts:
+                            # 写入专属 session state，不覆盖 video_terms
+                            st.session_state["kling_scene_prompts_input"] = "\n".join(scene_prompts)
+                            st.toast(tr("Kling Scene Prompts Saved"))
+                        elif isinstance(scene_prompts, str) and "Error: " in scene_prompts:
+                            st.error(tr(scene_prompts))
+
+                # 可灵分镜提示词使用独立字段，不读写 video_terms
+                params.kling_scene_prompts = st.text_area(
+                    tr("Kling Scene Prompts"),
+                    help=tr("Kling Scene Prompts Help"),
+                    height=200,
+                    key="kling_scene_prompts_input",
+                    placeholder="One scene description per line. Auto-generated above, or edit manually.",
+                )
+                # video_terms 在可灵模式下不显示、不采集（保持为 None）
+                params.video_terms = None
+            elif using_loomloom_scripts:
+                st.caption(tr("LoomLoom Video Terms Reuse Help"))
+                params.video_terms = st.text_area(
+                    tr("Video Keywords"),
+                    help=tr("Video Keywords Help"),
+                    key="video_terms",
+                )
+            else:
+                if st.button(
+                    tr("Generate Video Keywords"),
+                    key="auto_generate_terms",
+                    use_container_width=True,
+                    type="secondary",
+                    icon=":material/auto_awesome:",
+                ):
+                    if not params.video_script:
+                        # 视频关键词需要基于文案提取，文案为空时提前提示并跳过模型调用。
+                        st.toast(tr("Please Enter the Video Subject"))
+                        st.warning(tr("Please Enter the Video Subject"))
+                    else:
+                        with st.spinner(tr("Generating Video Keywords")):
+                            terms = _run_llm_read_operation(
+                                "generate_terms",
+                                lambda app_config_snapshot: llm.generate_terms(
+                                    params.video_subject,
+                                    params.video_script,
+                                    amount=8 if params.match_materials_to_script else 5,
+                                    match_script_order=params.match_materials_to_script,
+                                    app_config=app_config_snapshot,
+                                ),
+                            )
+                            if "Error: " in terms:
+                                st.error(tr(terms))
+                            else:
+                                st.session_state["video_terms"] = ", ".join(terms)
+
+                params.video_terms = st.text_area(
+                    tr("Video Keywords"),
+                    help=tr("Video Keywords Help"),
+                    key="video_terms",
+                )
 
 
 def _render_video_settings(panel, params):
@@ -3374,18 +3569,20 @@ def _render_video_settings(panel, params):
             )
 
             video_clip_durations = [2, 3, 4, 5, 6, 7, 8, 9, 10]
-            params.video_clip_duration = stable_selectbox(
-                tr("Clip Duration"),
-                options=video_clip_durations,
-                default_value=_saved_ui_choice(
-                    "video_clip_duration", video_clip_durations, 3
-                ),
-                key="video_clip_duration_select",
-                help=tr("Clip Duration Help"),
-            )
-            _set_runtime_config(
-                "ui", "video_clip_duration", params.video_clip_duration
-            )
+            # 可灵：时长由专属面板控制（与模型绑定，动态可选值），此处跳过
+            if params.video_source != "kling":
+                params.video_clip_duration = stable_selectbox(
+                    tr("Clip Duration"),
+                    options=video_clip_durations,
+                    default_value=_saved_ui_choice(
+                        "video_clip_duration", video_clip_durations, 3
+                    ),
+                    key="video_clip_duration_select",
+                    help=tr("Clip Duration Help"),
+                )
+                _set_runtime_config(
+                    "ui", "video_clip_duration", params.video_clip_duration
+                )
             clip_speed_key = localized_widget_key("video_clip_speed_slider")
             # session_state 可能来自旧任务、API 参数或旧版页面状态。控件创建前
             # 统一归一化，既保留合法选择，也确保 slider 始终收到 0.5～2.0
@@ -3417,6 +3614,9 @@ def _render_video_settings(panel, params):
             )
             _set_runtime_config("ui", "video_count", params.video_count)
 
+            # 视频编码器：可灵素材是云端生成的 mp4，本地合成时仍需编码器。
+            # 但可灵不存在本地"下载素材帧率/编码格式不同"的问题，只需普通 libx264 即可。
+            # 对于选择 kling 的用户，编码器选项属于高级选项，默认折叠/隐藏，保持界面简洁。
             video_codec_options = [
                 (tr("Default Video Encoder"), DEFAULT_VIDEO_CODEC_OPTION),
                 ("libx264 (CPU)", "libx264"),
@@ -3431,27 +3631,35 @@ def _render_video_settings(panel, params):
             )
             saved_video_codec_values = [item[1] for item in video_codec_options]
             if saved_video_codec not in saved_video_codec_values:
-                # 旧版本或手工配置可能留下无效值。UI 回到“默认”而不是替用户
+                # 旧版本或手工配置可能留下无效值。UI 回到"默认"而不是替用户
                 # 固定某个编码器，后端仍会按稳定策略解析为 libx264。
                 saved_video_codec = DEFAULT_VIDEO_CODEC_OPTION
-            selected_video_codec = stable_selectbox(
-                tr("Video Encoder"),
-                options=saved_video_codec_values,
-                default_value=saved_video_codec,
-                key="video_encoder_select",
-                format_func=lambda value: dict(
-                    (v, label) for label, v in video_codec_options
-                )[value],
-                help=tr("Video Encoder Help"),
-            )
+            # 可灵模式下将编码器折叠进 expander，避免干扰核心参数
+            if params.video_source == "kling":
+                codec_container = st.expander(tr("Advanced Video Encoder Settings"), expanded=False)
+            else:
+                codec_container = st.container()
+            with codec_container:
+                selected_video_codec = stable_selectbox(
+                    tr("Video Encoder"),
+                    options=saved_video_codec_values,
+                    default_value=saved_video_codec,
+                    key="video_encoder_select",
+                    format_func=lambda value: dict(
+                        (v, label) for label, v in video_codec_options
+                    )[value],
+                    help=tr("Video Encoder Help"),
+                )
             if selected_video_codec == DEFAULT_VIDEO_CODEC_OPTION:
-                # 默认模式不持久化具体编码器，让配置表达“跟随项目默认值”。
+                # 默认模式不持久化具体编码器，让配置表达"跟随项目默认值"。
                 _delete_runtime_config("app", "video_codec")
             else:
                 _set_runtime_config("app", "video_codec", selected_video_codec)
 
             if params.video_source == "loomloom":
                 _render_loomloom_video_settings(params)
+            if params.video_source == "kling":
+                _render_kling_video_settings(params)
     return uploaded_files
 
 
@@ -5104,9 +5312,7 @@ def _render_generation_controls(
             st.error(tr("Please Enter the Coverr API Key"))
             st.stop()
 
-        if params.video_source == "kling" and not config.app.get(
-            "kling_api_key", ""
-        ) and not os.environ.get("KLING_API_KEY", ""):
+        if params.video_source == "kling" and not _effective_kling_api_key():
             _remove_active_generation_task(task_id)
             st.error(tr("Please Enter the Kling API Key"))
             st.stop()

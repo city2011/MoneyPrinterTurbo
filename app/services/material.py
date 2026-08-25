@@ -766,18 +766,6 @@ def download_videos(
     max_clip_duration: int = 5,
     match_script_order: bool = False,
 ) -> List[str]:
-    # ---- 可灵 AI 生成视频：按关键词逐段生成，直接返回本地路径 ----
-    if source == "kling":
-        from app.services import kling as kling_service
-
-        save_dir = utils.task_dir(task_id)
-        return kling_service.generate_videos(
-            terms=search_terms,
-            save_dir=save_dir,
-            video_aspect=video_aspect,
-            clip_duration=max_clip_duration if max_clip_duration in (5, 10) else None,
-        )
-
     provider = "pexels"
     remote_search_videos = search_videos_pexels
     if source == "pixabay":

@@ -130,7 +130,7 @@ Thanks to [Kimi](https://platform.kimi.ai?track_id=track-f6b0a640d35c41deb03b247
 - [x] Supports **Edge TTS**, **Azure Speech**, **SiliconFlow**, **Google Gemini**, **Xiaomi MiMo**, **ElevenLabs**, and **Chatterbox** speech synthesis with real-time previews
 - [x] Supports **subtitle generation** with configurable fonts, position, color, size, outline, and background styles
 - [x] Supports random or custom **background music** with adjustable volume
-- [x] Supports your own **local assets** and free-to-use HD footage from **Pexels**, **Pixabay**, and **Coverr**
+- [x] Supports your own **local assets** and free-to-use HD footage from **Pexels**, **Pixabay**, and **Coverr**, or use **Kling AI** to generate scene-specific video clips directly from your script
 - [x] Supports leading model providers including **Kimi / Moonshot AI**, **OpenAI**, **Google Gemini**, **DeepSeek**, **Alibaba Cloud Qwen**, **Microsoft Azure OpenAI**, **ByteDance VolcEngine Ark**, **xAI Grok**, **MiniMax**, and **Xiaomi MiMo**, plus unified gateways, aggregators, and local runtimes such as **Cloudflare AI Gateway**, **Alibaba ModelScope**, **AIHubMix**, **AIML API**, **EvoLink**, **Ollama**, **OneAPI**, **LiteLLM**, **Groq**, and **Pollinations AI**
 - [x] Supports one-click **cross-platform publishing** to **TikTok**, **Instagram**, and **YouTube Shorts** after video generation
 
@@ -396,6 +396,38 @@ Background music for videos is located in the project's `resource/songs` directo
 
 > The current project includes some default music from YouTube videos. If there are copyright issues, please delete
 > them.
+
+## Kling AI Video Generation 🎬
+
+[Kling](https://klingai.com/) is an AI text-to-video model by Kuaishou. When you set the video source to `kling`, MoneyPrinterTurbo generates a cinematic scene description for each script segment, creates the video clips via the Kling API, and merges them with narration, subtitles, and background music — no stock footage library needed.
+
+**How to use:**
+
+1. Go to [klingai.com](https://klingai.com/) → Developer → API Keys to obtain an API key
+2. In the WebUI **Video Settings** panel, select **Kling AI Video** and enter your API key in the input field (it is saved to `config.toml` automatically)
+3. Set the number of scenes, then generate your video as usual
+
+You can also configure it directly in `config.toml`:
+
+```toml
+[app]
+kling_api_key = "your_api_key_here"
+# Optional settings (defaults shown)
+# Common models:
+#   kling-2.5-turbo  – fast, cost-effective (duration: 5/10 s, resolution: 720p/1080p)
+#   kling-2.6        – balanced quality     (duration: 5/10 s, resolution: 720p/1080p)
+#   kling-3.0-turbo  – high quality, fast   (duration: 3-15 s, resolution: 720p/1080p)
+#   kling-3.0        – flagship model       (duration: 3-15 s, resolution: 720p/1080p/4k)
+kling_model = "kling-2.6"       # Model name
+kling_resolution = "720p"       # Resolution: "720p" or "1080p" (kling-3.0 also supports "4k")
+kling_clip_duration = 5         # Clip duration: 5 or 10 for 2.x; 3-15 for 3.x models
+# kling_aspect_ratio = "9:16"   # Aspect ratio; inferred from video orientation by default
+kling_submit_interval = 0.5     # Delay between task submissions to avoid rate limiting
+kling_poll_interval = 5         # How often to poll for task completion (seconds)
+kling_task_timeout = 300        # Maximum wait time per clip (seconds)
+```
+
+> **Note:** Kling charges per generated clip. Each scene corresponds to one API call. Check the current pricing at [klingai.com](https://klingai.com/document-api/billing) before production use.
 
 ## Subtitle Fonts 🅰
 
